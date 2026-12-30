@@ -7,22 +7,24 @@
     <title>Đi Chùa · Chùa online</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Lora:wght@500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Charm:wght@700&family=Lora:wght@500;600&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
+  <body class="at-gate">
     <canvas id="scene"></canvas>
 
     <!-- Thanh trên -->
     <header class="topbar">
       <div class="brand">Chùa Online</div>
-      <div class="pill"><span id="room">—</span> · <span id="count">0</span> người</div>
+      <div class="pill count" title="Số người trong chùa"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.5-3.6 2.9-5.6 6.2-5.6s5.7 2 6.2 5.6M16 5.2a3.2 3.2 0 0 1 0 5.8M18 14.4c1.8.8 2.9 2.5 3.2 5.1"/></svg><span id="count">0</span><span class="bl"> người · <span id="room">—</span></span></div>
       <div class="pill status" id="status">Đang kết nối…</div>
       <div class="pill merit" id="meritpill">
         <span class="lv" id="lvname">Sơ tâm</span>
         <span><b id="merit">0</b> công đức</span>
         <span class="bar"><i id="lvbar"></i></span>
       </div>
+      <button class="pill btn" id="menubtn" type="button" aria-label="Mở menu" aria-expanded="false" aria-controls="menu"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="menu" id="menu">
       <div class="soundwrap">
         <button class="pill btn" id="mute" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="soundpop"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><g class="ti-on"><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></g><g class="ti-off"><path d="m16 9.5 5 5M21 9.5l-5 5"/></g></svg><span class="bl">Âm thanh</span></button>
         <div class="soundpop" id="soundpop" hidden role="dialog" aria-label="Âm thanh">
@@ -45,6 +47,7 @@
       <button class="pill btn" id="petbtn" type="button"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="16" rx="4.2" ry="3.6"/><circle cx="6" cy="10.5" r="1.9"/><circle cx="18" cy="10.5" r="1.9"/><circle cx="9.2" cy="6.2" r="1.9"/><circle cx="14.8" cy="6.2" r="1.9"/></svg><span class="bl">Linh thú</span></button>
       <button class="pill btn" id="boardbtn" type="button"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5v1.5a3 3 0 0 0 3 3M16 5.5h3v1.5a3 3 0 0 1-3 3"/><path d="M12 13v4M8.5 20.5h7M9.5 17h5v3.5h-5z"/></svg><span class="bl">Xếp hạng</span></button>
       <button class="pill btn" id="accountbtn" type="button"><svg class="ti" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6"/></svg><span class="bl">Tài khoản</span></button>
+      </div>
     </header>
 
     <!-- Nhiệm vụ ngày -->
@@ -66,7 +69,8 @@
     <div class="toasts" id="toasts" aria-live="polite"></div>
 
     <!-- Hành động -->
-    <div class="actions">
+    <div class="actions" id="actions">
+      <div class="sheet-head"><h2>Việc trong chùa</h2><button class="lp-x" id="actsclose" type="button" aria-label="Đóng">✕</button></div>
       <section class="petcard" id="petcard" hidden aria-label="Linh thú của bạn">
         <div class="pc-top"><b id="pc-name">Mèo chùa</b><span class="pc-mood" id="pc-mood">Bình yên</span></div>
         <div class="pc-stat"><span>No</span><span class="pc-bar"><i id="pc-full"></i></span></div>
@@ -81,6 +85,30 @@
       <button class="act" id="act-sweep" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3 11.8 11.2"/><path d="M12.6 12.4 9.1 10.9 3.5 17l3.5 3.5 6.1-5.6z"/><path d="M6.2 18.3l2.6-2.6M8.6 20.1l2.4-2.4"/><path d="M17.5 20.5c0-2.1 1.4-3.5 3.5-3.5 0 2.1-1.4 3.5-3.5 3.5z"/></svg><span class="at"><span class="al">Quét lá</span><small>Bấm để đi tới giá chổi</small></span></button>
       <button class="act" id="act-beads" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12.0" cy="3.8" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.1" cy="4.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="17.4" cy="6.9" r="1.25" fill="currentColor" stroke="none"/><circle cx="17.4" cy="13.1" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.1" cy="15.4" r="1.25" fill="currentColor" stroke="none"/><circle cx="12.0" cy="16.2" r="1.25" fill="currentColor" stroke="none"/><circle cx="8.9" cy="15.4" r="1.25" fill="currentColor" stroke="none"/><circle cx="6.6" cy="13.1" r="1.25" fill="currentColor" stroke="none"/><circle cx="5.8" cy="10.0" r="1.25" fill="currentColor" stroke="none"/><circle cx="6.6" cy="6.9" r="1.25" fill="currentColor" stroke="none"/><circle cx="8.9" cy="4.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="18.2" cy="10" r="1.6"/><path d="M12 16.2V19M10.6 22.5 12 19l1.4 3.5"/></svg><span class="at"><span class="al">Tràng hạt</span><small>Lần chuỗi 108 hạt</small></span></button>
       <button id="act-door" type="button" class="act door"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8.5c3.2-.6 6.6-2.6 9.5-5 2.9 2.4 6.3 4.4 9.5 5"/><path d="M5 8.2v12.3M19 8.2v12.3M3 20.5h18"/><path d="M9 20.5v-6a3 3 0 0 1 6 0v6"/></svg><span class="at"><span class="al">Vào Chánh Điện</span><small>Bấm để đi tới cửa chính điện</small></span></button>
+      <h3 class="acts-h">Việc đầu xuân</h3>
+      <button class="act tetact" id="act-loc" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="7.5" width="11" height="14" rx="1.6"/><path d="M6.5 11.5c3.6 2.4 7.4 2.4 11 0"/><circle cx="12" cy="13.4" r="1.7"/><path d="M12 7.5V4.5M12 4.5c-2.2.2-3.6-.6-4.2-2.2 2.2-.3 3.7.5 4.2 2.2zM12 4.5c2.2.2 3.6-.6 4.2-2.2-2.2-.3-3.7.5-4.2 2.2z"/></svg><span class="at"><span class="al">Hái lộc</span><small></small></span></button>
+      <button class="act tetact" id="act-que" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4.8"/><rect x="6.6" y="6.6" width="2.8" height="2.8"/><circle cx="16.6" cy="15.8" r="4.8"/><rect x="15.2" y="14.4" width="2.8" height="2.8"/><path d="M3.5 17h6M3.5 20.5h2.2M7.3 20.5h2.2"/></svg><span class="at"><span class="al">Gieo quẻ</span><small></small></span></button>
+      <button class="act tetact" id="act-boi" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 21c-2-2.4-3.6-4.6-4-7 0-1.4 1.8-1.7 2.6-.4L7.4 15V5.6c0-1.6 2.2-1.6 2.2 0V11 3.8c0-1.6 2.3-1.6 2.3 0V11 4.6c0-1.6 2.2-1.6 2.2 0V12 7.2c0-1.5 2.1-1.5 2.1 0V15c0 2.6-.8 4.4-2 6"/><path d="M19.6 3.2v3M18.1 4.7h3"/></svg><span class="at"><span class="al">Xem bói</span><small></small></span></button>
+      <button class="act tetact" id="act-chu" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 3.5 12 12"/><path d="M13 13c-1.4 2.9-4.3 4.9-8.6 4.9 1.6-1 1.5-2.5 2-4 .7-2 3.2-2.8 4.8-1.700 1 .6 1.800.8 1.800.8z"/><path d="M4 21.300h13"/></svg><span class="at"><span class="al">Xin chữ</span><small></small></span></button>
+      <button class="act tetact" id="act-den" type="button" data-state="far"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2 2-3 4.200-3 6.300 0 1.900 1 3.500 3 4.700 2-1.200 3-2.800 3-4.700C15 11.200 14 9 12 7z"/><path d="M9 11c-2-.6-3.900-.5-5.700.2.700 3.900 3.400 6.500 8.700 6.800M15 11c2-.6 3.900-.5 5.700.2-.7 3.900-3.400 6.500-8.700 6.800"/><path d="M12 2v2.200M3 21c1.500-.9 3-.9 4.500 0s3 .9 4.500 0 3-.9 4.500 0 3 .9 4.500 0"/></svg><span class="at"><span class="al">Thả hoa đăng</span><small></small></span></button>
+    </div>
+
+    <!-- Điện thoại / khung hẹp: nút theo chỗ đang đứng, nút mở bảng việc, nút chat, cần đi lại -->
+    <div class="dock" id="dock">
+      <button class="near" id="near" type="button" hidden></button>
+      <div class="dock-row">
+        <button class="round" id="chatbtn" type="button" aria-label="Trò chuyện"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.500h16v11H11l-4.500 3.500v-3.500H4z"/><path d="M8 9.500h8M8 12.500h5"/></svg></button>
+        <button class="round main" id="actsbtn" type="button" aria-expanded="false" aria-controls="actions"><svg class="ai" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 8.500c3.200-.6 6.600-2.600 9.500-5 2.900 2.400 6.300 4.400 9.500 5"/><path d="M5 8.200v12.300M19 8.200v12.300M3 20.500h18"/><path d="M9 20.500v-6a3 3 0 0 1 6 0v6"/></svg><span>Việc chùa</span></button>
+      </div>
+    </div>
+    <div class="joy" id="joy" aria-hidden="true"><i id="joyknob"></i></div>
+
+    <!-- Thẻ chơi đầu xuân -->
+    <div class="modal tet" id="tet" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Việc đầu xuân">
+        <button class="modal-close" id="tetclose" type="button" aria-label="Đóng">×</button>
+        <div id="tetbody"></div>
+      </div>
     </div>
 
     <!-- Lần tràng hạt -->
@@ -119,7 +147,7 @@
       <button type="submit">Gửi</button>
     </form>
 
-    <div class="hint">WASD / mũi tên để đi · Shift chạy · bấm nền để đi tới · phím E để thắp hương, đánh chuông, lễ Phật, lấy chổi · đi qua cửa giữa để vào Chánh Điện · Enter để chat</div>
+    <div class="hint">WASD / mũi tên để đi · Shift chạy · bấm nền để đi tới · phím E để làm việc ở gần · đi qua cửa giữa để vào Chánh Điện · Enter để chat</div>
 
     <!-- Màn hình vào chùa -->
     <div class="gate" id="gate">

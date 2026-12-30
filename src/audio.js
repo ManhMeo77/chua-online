@@ -251,3 +251,23 @@ export function swish(volume = 1) {
   n.connect(bp).connect(g).connect(master);
   n.start(t);
 }
+
+/** Ba đồng xu rơi vào đĩa: vài tiếng "keng" ngắn lệch nhau */
+export function coins(volume = 1) {
+  if (!ctx || volume <= 0.01) return;
+  const t = ctx.currentTime, dest = out(volume * 0.12);
+  for (let i = 0; i < 7; i++) {
+    const s = t + 0.5 + i * 0.045 + Math.random() * 0.03, amp = 0.8 * 0.8 ** i;
+    for (const [f, a] of [[2900 + Math.random() * 700, 1], [5200 + Math.random() * 900, 0.5]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, s);
+      g.gain.linearRampToValueAtTime(amp * a, s + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.16);
+      o.connect(g).connect(dest);
+      o.start(s);
+      o.stop(s + 0.18);
+    }
+  }
+}

@@ -8,6 +8,7 @@ Sân chùa 3D chạy trên trình duyệt (Three.js) + server WebSocket để nh
 - **Giai đoạn 5:** nhiệm vụ ngày, linh thú mở khóa theo cấp tu.
 - **Giai đoạn 6:** chăm linh thú: vuốt ve, cho ăn, tâm trạng, độ thân thiết.
 - **Giai đoạn 7:** chim sẻ bay; phần thưởng theo độ thân thiết (trò mới, quà công đức, khăn đỏ, hào quang, phúc lành).
+- **Việc đầu xuân:** hái lộc, gieo quẻ (64 quẻ), xem bói và hợp duyên, xin chữ ông đồ, thả hoa đăng.
 
 ## Chạy thử
 
@@ -29,6 +30,7 @@ Mở **http://localhost:5173**. Mở thêm một tab (hoặc điện thoại cù
 - **Bấm xuống nền**: tự đi tới chỗ đó
 - **Kéo chuột / vuốt**: xoay camera · **lăn chuột**: phóng to/thu nhỏ
 - **Bấm vào lư hương / gác chuông** (hoặc nút bên phải): tự đi tới rồi thắp hương / đánh chuông · **E**: làm ngay khi đang đứng gần
+- **Điện thoại**: cần đi lại ở góc trái (đẩy hết cỡ thì chạy) · nút **Việc chùa** mở bảng việc · nút lớn làm việc ở ngay chỗ đang đứng · nút ☰ mở menu
 - **Enter**: chat · **Esc**: thoát ô chat
 - **Điểm danh / Linh thú / Xếp hạng / Tài khoản**: các nút trên thanh trên cùng
 - **Nhiệm vụ hôm nay**: thẻ bên trái, bấm tiêu đề để thu gọn/mở
@@ -55,6 +57,10 @@ src/panels.js         hộp thoại bảng xếp hạng, tài khoản, linh thú
 src/pets.js           5 linh thú ghép khối, đi theo chủ, mỗi con một dáng đi
 src/audio.js          tiếng chuông, chuông gió tổng hợp bằng Web Audio (không cần file mp3)
 src/shared/world.js   bố cục va chạm + điểm tương tác, dùng chung client + server
+src/shared/walk.js    một bước đi theo đường đã tìm: tới sát điểm rẽ mới rẽ, vướng thì tìm lại đường
+src/shared/tet.js     luật và nội dung việc đầu xuân: lộc, 64 quẻ, lời bói, chữ, hoa đăng
+src/tet.js            thẻ chơi đầu xuân (bao lộc, đồng xu, lời bói, chữ, điều ước)
+src/tetview.js        cây lộc, bàn ông đồ, bàn gieo quẻ, bàn thầy bói, hoa đăng trên hồ
 src/shared/merit.js   luật công đức, cấp tu, thời gian chờ
 src/shared/quests.js  danh sách nhiệm vụ ngày, cách chọn 3 nhiệm vụ cho mỗi người
 src/shared/pets.js    danh sách linh thú và cấp mở khóa
@@ -84,6 +90,7 @@ server/accounts.js    băm mật khẩu (scrypt), kiểm tra tên đăng nhập,
 | | `pet` | `kind` hoặc `null` (cất đi) |
 | | `pat` | `id?` vuốt ve linh thú của mình, hoặc của người `id` đứng gần |
 | | `feed` | cho linh thú của mình ăn |
+| | `tet` | `a: 'loc' \| 'que' \| 'boi' \| 'duyen' \| 'chu' \| 'den' \| 'khoe'` việc đầu xuân, kèm `topic, giap` / `id` / `i` / `wish` |
 | | `trick` | `trick: 'chao' \| 'xoay' \| 'mua'` bảo linh thú làm trò đã học |
 | server → client | `welcome` | `id, room, map, players[]` (chỉ người cùng map; mỗi người có `lv` = cấp tu) |
 | | `mapchange` | `map, x, z, ry, players[]` bạn vừa sang map khác |
@@ -95,6 +102,9 @@ server/accounts.js    băm mật khẩu (scrypt), kiểm tra tên đăng nhập,
 | | `rename` | `id, name, lv` người chơi đổi sang hồ sơ khác |
 | | `board` | `all[], today[], me{all,today}` top 10 và hạng của bạn |
 | | `quests` | `list[{id,n,goal,done}], bonus` nhiệm vụ hôm nay |
+| | `tet` | `a, merit, …` kết quả riêng của người vừa làm |
+| | `tetact` / `tetsay` | `a, id, i?` / `id, text` để cả phòng cùng thấy |
+| | `lanterns` / `lantern` | `l` mọi hoa đăng trên hồ / hoa đăng mới thả |
 | | `pet` | `id, pet` ai đó đổi linh thú (mỗi người trong `welcome`/`join` cũng có `pet`) |
 | | `unlock` | `pets[]` bạn vừa mở khóa linh thú |
 | | `petact` | `id, a, by` linh thú của `id` vừa được `by` vuốt ve / cho ăn |

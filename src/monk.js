@@ -381,9 +381,28 @@ export class Monk {
     this.bubbleUntil = performance.now() + 5000;
   }
 
+  /** Treo tờ chữ vừa xin trên đầu một lúc */
+  showPaper(texture, ms) {
+    this._dropPaper();
+    this.paper = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+    this.paper.center.set(0.5, 0);
+    this.paper.scale.set(0.64, 0.64, 1);
+    this.paper.position.y = 2.0;
+    this.paper.renderOrder = 9;
+    this.root.add(this.paper);
+    this.paperUntil = performance.now() + ms;
+  }
+  _dropPaper() {
+    if (!this.paper) return;
+    this.root.remove(this.paper);
+    this.paper.material.map.dispose();
+    this.paper.material.dispose();
+    this.paper = null;
+  }
+
   /** Chạy động tác: 'incense' (cầm nhang vái 3 lần), 'bell' (thỉnh chuông), 'le' (chắp tay lạy Phật 3 lạy), 'pat' / 'feed' (chăm linh thú) */
   play(type) {
-    this.action = { type, t: 0, dur: type === 'incense' ? 3.6 : type === 'le' ? 4.2 : type === 'pat' ? 1.2 : type === 'feed' ? 1.4 : 1.4 };
+    this.action = { type, t: 0, dur: type === 'incense' ? 3.6 : type === 'le' ? 4.2 : type === 'pat' ? 1.2 : type === 'loc' ? 1.3 : 1.4 };
     this.incense.visible = type === 'incense';
   }
 
@@ -422,7 +441,15 @@ export class Monk {
       this.body.position.y = -e * 0.22;
       this.body.rotation.x = e * 0.85;
       this.footL.position.z = this.footR.position.z = 0.05 - e * 0.12;
-    } else if (a.type === 'pat' || a.type === 'feed') {
+    } else if (a.type === 'loc') {
+      // nhón chân với cành lộc
+      const k = Math.sin(Math.min(1, p) * Math.PI);
+      this.body.position.y = k * 0.28;
+      this.body.rotation.x = -k * 0.18;
+    } else if (a.type === 'que') {
+      // lắc xu trong hai tay
+      this.body.rotation.z = Math.sin(a.t * 26) * 0.05 * (1 - p);
+    } else if (['pat', 'feed', 'chu', 'boi', 'den'].includes(a.type)) {
       // cúi xuống xoa đầu / đặt bát thức ăn
       this.body.rotation.x = Math.sin(Math.min(1, p) * Math.PI) * 0.55;
     } else {
@@ -434,7 +461,7 @@ export class Monk {
     if (a.t >= a.dur) {
       this.action = null;
       this.incense.visible = false;
-      this.body.rotation.x = 0;
+      this.body.rotation.x = this.body.rotation.z = 0;
       this.body.position.y = 0;
     }
   }
@@ -479,6 +506,7 @@ export class Monk {
   }
 
   _bubbleTick() {
+    if (this.paper) { this.paper.visible = !this.bubble; if (performance.now() > this.paperUntil) this._dropPaper(); }
     if (this.bubble && performance.now() > this.bubbleUntil) {
       this.root.remove(this.bubble);
       this.bubble.material.map.dispose();

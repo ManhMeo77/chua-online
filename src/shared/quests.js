@@ -13,6 +13,10 @@ export const QUESTS = {
   le1: { title: 'Lễ Phật trong Chánh Điện', ev: 'le', goal: 1, reward: 8 },
   sweep12: { title: 'Quét 12 chiếc lá trên sân', ev: 'sweep', goal: 12, reward: 8, unit: 'lá' },
   bead27: { title: 'Lần 27 hạt tràng hạt', ev: 'bead', goal: 27, reward: 6, unit: 'hạt' },
+  loc1: { title: 'Hái lộc đầu xuân', ev: 'loc', goal: 1, reward: 6 },
+  que1: { title: 'Gieo một quẻ đầu năm', ev: 'que', goal: 1, reward: 6 },
+  chu1: { title: 'Xin ông đồ một chữ', ev: 'chu', goal: 1, reward: 6 },
+  den1: { title: 'Thả một ngọn hoa đăng', ev: 'den', goal: 1, reward: 8 },
   pat3: { title: 'Vuốt ve linh thú 3 lần', ev: 'pat', goal: 3, reward: 6, needPet: true },
   feed: { title: 'Cho linh thú ăn', ev: 'feed', goal: 1, reward: 5, needPet: true },
 };
@@ -27,7 +31,7 @@ export const SPOTS = {
 };
 
 // Số ngẫu nhiên có hạt giống: cùng đầu vào → cùng kết quả
-function seeded(str) {
+export function seeded(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return () => {
