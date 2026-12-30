@@ -43,6 +43,12 @@ const SAN = {
     { x: 10.6, z: 8.5, r: 0.55, kind: 'bench' },
     // giá chổi cạnh nhà khách (lấy chổi để quét lá)
     { x: 14.3, z: -3.4, r: 0.55, kind: 'broomrack' },
+    // việc đầu xuân: cây lộc, bàn ông đồ, bàn gieo quẻ, bàn thầy bói, kệ hoa đăng bên hồ sen
+    { x: 7.4, z: 12.6, r: 1.0, kind: 'loctree' },
+    { x: -7.4, z: 12.4, r: 1.25, kind: 'stall' },
+    { x: -7.6, z: -3.6, r: 1.0, kind: 'stall' },
+    { x: 7.6, z: -3.6, r: 1.25, kind: 'stall' },
+    { x: -3.05, z: 31.5, r: 0.4, kind: 'lanternstand' },
   ],
   boxes: [
     { minX: -12, maxX: 12, minZ: -20, maxZ: -13, kind: 'hall' },
@@ -113,11 +119,25 @@ export const INTERACT = {
   bell: { map: 'san', x: 13, z: -8, range: 3.0, label: 'Đánh chuông' },
   le: { map: 'cd', x: 0, z: -4.4, range: 2.4, label: 'Lễ Phật' },
   broom: { map: 'san', x: 14.3, z: -3.4, range: 2.2, label: 'Lấy chổi' }, // không phải hành động công đức, chỉ là chỗ lấy chổi
+  // việc đầu xuân (shared/tet.js). front = chỗ đứng khi tự đi tới, để nhìn thẳng vào bàn
+  loc: { map: 'san', x: 7.4, z: 12.6, range: 2.8, front: { x: 6.2, z: 14.2 }, label: 'Hái lộc' },
+  chu: { map: 'san', x: -7.4, z: 12.4, range: 3.0, front: { x: -7.4, z: 14.3 }, label: 'Xin chữ' },
+  que: { map: 'san', x: -7.6, z: -3.6, range: 2.8, front: { x: -7.6, z: -2 }, label: 'Gieo quẻ' },
+  boi: { map: 'san', x: 7.6, z: -3.6, range: 3.0, front: { x: 7.6, z: -1.7 }, label: 'Xem bói' },
+  den: { map: 'san', x: -3.05, z: 31.5, range: 2.4, front: { x: -2, z: 31.5 }, label: 'Thả hoa đăng' },
 };
 
 export function distTo(kind, x, z) {
   const p = INTERACT[kind];
   return Math.hypot(x - p.x, z - p.z);
+}
+
+/** Chỗ đứng để làm việc `kind` khi đi từ (x,z) tới */
+export function standAt(kind, x, z) {
+  const p = INTERACT[kind];
+  if (p.front) return { ...p.front };
+  const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1;
+  return resolveCollision(p.x + (dx / d) * (p.range - 0.8), p.z + (dz / d) * (p.range - 0.8), PLAYER_RADIUS, p.map);
 }
 
 /** Cổng chuyển map mà điểm (x,z) đang đứng trong (hoặc null) */
@@ -198,9 +218,9 @@ function gridOf(map) {
   return (grids[map] = { w, h, ok, B });
 }
 
-/** Đoạn thẳng a→b không vướng gì (lấy mẫu mỗi 0,2 m). r = bán kính vật đi qua (người, linh thú) */
+/** Đoạn thẳng a→b không vướng gì (lấy mẫu mỗi 0,05 m, thưa hơn là lọt góc vật cản). r = bán kính vật đi qua (người, linh thú) */
 export function clearLine(map, ax, az, bx, bz, r = PLAYER_RADIUS) {
-  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2);
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.05);
   for (let k = 1; k < n; k++) { const t = k / n; if (!isFree(ax + (bx - ax) * t, az + (bz - az) * t, map, r)) return false; }
   return true;
 }
@@ -211,15 +231,20 @@ export function findPath(map, sx, sz, tx, tz) {
   const G = gridOf(map), { w, h, ok, B } = G;
   const cellOf = (x, z) => [Math.max(0, Math.min(w - 1, Math.floor((x - B.minX) / CELL))), Math.max(0, Math.min(h - 1, Math.floor((z - B.minZ) / CELL)))];
   const center = (i, j) => ({ x: B.minX + (i + 0.5) * CELL, z: B.minZ + (j + 0.5) * CELL });
-  // ô đi được gần nhất (khi điểm đầu / cuối sát vật cản)
-  const nearestOk = ([ci, cj]) => {
+  // ô đi được gần nhất (khi điểm đầu / cuối sát vật cản), ưu tiên ô đi thẳng được tới điểm đó chứ không phải ô bên kia vật cản
+  const nearestOk = (x, z) => {
+    const [ci, cj] = cellOf(x, z);
+    let any = null;
     for (let r = 0; r < 6; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
       const i = ci + di, j = cj + dj;
-      if (i >= 0 && j >= 0 && i < w && j < h && ok[j * w + i]) return [i, j];
+      if (i < 0 || j < 0 || i >= w || j >= h || !ok[j * w + i]) continue;
+      any ??= [i, j];
+      const c = center(i, j);
+      if (clearLine(map, c.x, c.z, x, z)) return [i, j];
     }
-    return null;
+    return any;
   };
-  const s = nearestOk(cellOf(sx, sz)), t = nearestOk(cellOf(tx, tz));
+  const s = nearestOk(sx, sz), t = nearestOk(tx, tz);
   if (!s || !t) return [{ x: tx, z: tz }];
   const N = w * h, si = s[1] * w + s[0], ti = t[1] * w + t[0];
   const g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);

@@ -3,6 +3,9 @@ import { buildTemple, SAN_SKY } from './temple.js';
 import { buildLandscape } from './landscape.js';
 import { buildInterior, CD_SKY } from './interior.js';
 import { Leaves } from './leaves.js';
+import { buildTet, chuTexture } from './tetview.js';
+import { createTet } from './tet.js';
+import { TET_KINDS, CHU } from './shared/tet.js';
 import { updateStatues } from './statues.js';
 import { createLookEditor } from './lookeditor.js';
 import { DEFAULT_LOOK, cleanLook, sameLook } from './shared/looks.js';
@@ -15,13 +18,15 @@ import { PETS } from './shared/pets.js';
 import { QUESTS, QUEST_BONUS } from './shared/quests.js';
 import { CARE, MOODS, BONDS, bondOf, FOODS, TRICKS, tricksFor, BLESSING_MERIT } from './shared/petcare.js';
 import * as audio from './audio.js';
-import { resolveCollision, findPath, randomSpawn, WALK_SPEED, RUN_SPEED, INTERACT, distTo, portalAt, MAPS, MAP_NAMES, PLAYER_RADIUS } from './shared/world.js';
+import { resolveCollision, findPath, randomSpawn, WALK_SPEED, RUN_SPEED, INTERACT, distTo, standAt, portalAt, MAPS, MAP_NAMES, PLAYER_RADIUS } from './shared/world.js';
+import { walkStep } from './shared/walk.js';
 import { ACTIONS, LEVELS, progressOf, checkinBonus } from './shared/merit.js';
 
 // ───────────────────────── Renderer, scene, camera ─────────────────────────
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const touch = matchMedia('(pointer: coarse)').matches;
+renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2)); // điện thoại: bớt điểm ảnh cho mượt
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -40,6 +45,7 @@ const temple = buildTemple(sanRoot);
 const landscape = buildLandscape(sanRoot);
 const interior = buildInterior(cdRoot);
 const leaves = new Leaves(sanRoot); // lá rụng trên sân, chung cả phòng
+const tetView = buildTet(sanRoot);
 addSkyPanorama(sanRoot);
 
 /** Tranh núi non (tạo bằng ChatGPT) quấn quanh chân trời. Không có ảnh thì bỏ qua, vẫn còn núi 3D. */
@@ -110,6 +116,8 @@ const ui = {
   pcPat: $('pc-pat'), pcFeed: $('pc-feed'), pcTricks: $('pc-tricks'),
   quests: $('quests'), qhead: $('qhead'), qcount: $('qcount'), qlist: $('qlist'),
   actBtns: { incense: $('act-incense'), bell: $('act-bell'), le: $('act-le') },
+  tetBtns: Object.fromEntries(TET_KINDS.map((k) => [k, $(`act-${k}`)])),
+  actions: $('actions'), actsBtn: $('actsbtn'), chatBtn: $('chatbtn'), near: $('near'), menu: $('menu'), menuBtn: $('menubtn'),
   door: $('act-door'), fade: $('mapfade'), mapname: $('mapname'),
   sweepBtn: $('act-sweep'), beadsBtn: $('act-beads'),
   gateLook: $('gatelook'), lookBtn: $('lookbtn'), lookPanel: $('lookpanel'), lookEdit: $('lookedit'),
@@ -129,6 +137,7 @@ function logChat(name, text, sys = false) {
   else { const b = document.createElement('b'); b.textContent = name + ': '; div.append(b, text); }
   ui.chatlog.append(div);
   while (ui.chatlog.children.length > 6) ui.chatlog.firstChild.remove();
+  setTimeout(() => div.classList.add('old'), 9000); // khung hẹp: tin cũ tự ẩn, mở chat thì hiện lại
 }
 
 function toast(text, kind = '') {
@@ -184,21 +193,23 @@ const panels = createPanels({
 });
 ui.boardBtn.addEventListener('click', () => net && panels.openBoard());
 ui.accountBtn.addEventListener('click', () => net && panels.openAccount());
-ui.petBtn.addEventListener('click', () => { if (!net) return; ui.petBtn.classList.remove('gold'); panels.openPets(); });
+ui.petBtn.addEventListener('click', () => { if (!net) return; ui.petBtn.classList.remove('gold'); syncMenuDot(); panels.openPets(); });
 
 // ───────────────────────── Nhiệm vụ ngày ─────────────────────────
-let questsOpen = innerWidth > 760; // điện thoại: thu gọn mặc định
-try { const v = localStorage.getItem('dichua.questsOpen'); if (v !== null) questsOpen = v === '1'; } catch {}
+const compactMq = matchMedia('(max-width: 760px), (max-height: 600px), (pointer: coarse)'); // điện thoại, máy tính bảng, khung hẹp hoặc thấp
+let compact = compactMq.matches;
+let questsOpen = !compact; // khung hẹp: luôn thu gọn lúc đầu
+try { if (!compact && localStorage.getItem('dichua.questsOpen') === '0') questsOpen = false; } catch {}
 ui.qhead.addEventListener('click', () => {
   questsOpen = !questsOpen;
-  try { localStorage.setItem('dichua.questsOpen', questsOpen ? '1' : '0'); } catch {}
+  if (!compact) try { localStorage.setItem('dichua.questsOpen', questsOpen ? '1' : '0'); } catch {}
   renderQuests();
 });
 /** Đặt thẻ nhiệm vụ + dòng thông báo ngay dưới thanh trên cùng (thanh này xuống dòng trên điện thoại) */
 function layoutTop() {
   const bottom = document.querySelector('.topbar').getBoundingClientRect().bottom;
   ui.quests.style.top = `${Math.round(bottom + 8)}px`;
-  ui.notice.style.top = `${Math.round(bottom + 8)}px`;
+  ui.notice.style.top = `${Math.round(bottom + (compact ? 48 : 8))}px`; // khung hẹp: chừa chỗ cho nút nhiệm vụ
 }
 addEventListener('resize', layoutTop);
 
@@ -318,6 +329,7 @@ function updateAccountHud() {
   ui.checkin.hidden = !net;
   ui.checkin.disabled = me.ck.done;
   ui.checkin.classList.toggle('gold', !me.ck.done);
+  syncMenuDot();
   ui.checkin.querySelector('.bl').textContent = me.ck.done
     ? `Đã điểm danh${me.ck.streak > 1 ? ` · ${me.ck.streak} ngày liền` : ''}`
     : `Điểm danh +${checkinBonus(me.ck.streak + 1)}`;
@@ -328,6 +340,7 @@ const spawn = randomSpawn();
 const me = {
   x: spawn.x, z: spawn.z, ry: 0, m: 0, monk: null, name: '',
   merit: 0, lv: 0, color: '#c98a3a', user: null, ck: { done: true, streak: 0 },
+  tet: {}, // việc đầu xuân đã làm hôm nay
   cdEnd: { incense: 0, bell: 0 }, // mốc performance.now() hết thời gian chờ
   broom: false, sweep: 0, // đang cầm chổi? số lá đã quét hôm nay
 };
@@ -434,6 +447,7 @@ function onMsg(m) {
       me.user = m.user;
       me.ck = m.ck;
       me.sweep = m.sweep || 0;
+      me.tet = m.tet || {};
       try { localStorage.setItem('dichua.lv', String(m.lv)); } catch {}
       // hồ sơ trên server có ngoại hình khác (ví dụ vừa đăng nhập trên máy mới) → theo server
       if (m.look && !lookOpen && !sameLook(m.look, me.look)) { me.look = m.look; me.monk.setLook(me.look); saveLook(); }
@@ -497,6 +511,7 @@ function onMsg(m) {
     case 'unlock':
       for (const k of m.pets) toast(`Mở khóa linh thú: ${PETS[k].name}`, 'level');
       ui.petBtn.classList.add('gold');
+      syncMenuDot();
       break;
     case 'petact': playPetAct(m.id, m.a, m.by, m.trick); break;
     case 'petbond': {
@@ -539,6 +554,16 @@ function onMsg(m) {
       if (m.from) logChat('', m.from === 'cd' ? `${m.p.name} từ Chánh Điện bước ra sân.` : `${m.p.name} vừa vào Chánh Điện.`, true);
       else logChat('', `${m.p.name} vừa bước qua cổng tam quan.`, true);
       break;
+    case 'tet': tet.onMsg(m); break;
+    case 'tetact': playTet(m); break;
+    case 'tetsay': {
+      logChat('', m.text, true);
+      if (m.id === net.myId) tet.settle(false);
+      if (!m.quiet) (m.id === net.myId ? me : others.get(m.id))?.monk.say(m.text);
+      break;
+    }
+    case 'lanterns': tetView.lanterns.setAll(m.l); break;
+    case 'lantern': tetView.lanterns.add(m.l); break;
     case 'leaves': leaves.setAll(m.l); break;
     case 'leaf': leaves.add(m.l); break;
     case 'swept': {
@@ -573,6 +598,7 @@ function onMsg(m) {
     case 'mapchange': {
       for (const id of [...others.keys()]) removeOther(id);
       me.broom = false; me.monk.holdBroom(false); // chổi để lại ngoài sân
+      camGoal = null;
       me.x = m.x; me.z = m.z; me.ry = m.ry;
       me.monk.root.position.set(me.x, 0, me.z);
       me.monk.root.rotation.y = me.ry;
@@ -603,7 +629,7 @@ function onMsg(m) {
       else others.get(m.id)?.monk.say(m.text);
       break;
     }
-    case 'error': if (!panels.onError(m.msg)) toast(m.msg, 'warn'); break;
+    case 'error': tet.settle(true); if (!panels.onError(m.msg)) toast(m.msg, 'warn'); break;
   }
 }
 
@@ -614,6 +640,8 @@ function enterTemple() {
   if (lookChosen) saveLook();
   setMyMonk();
   ui.gate.classList.add('hidden');
+  document.body.classList.remove('at-gate');
+  document.activeElement?.blur(); // đóng bàn phím điện thoại
   net = new Net({
     hello: () => ({ cid: getClientId(), name: me.name, phong: new URLSearchParams(location.search).get('phong') || 'chua-1', look: lookChosen ? me.look : undefined }),
     onMsg,
@@ -638,7 +666,7 @@ let lookOpen = false;
 const lookEditor = createLookEditor(ui.lookEdit, { lv: () => me.lv, onChange: (l) => me.monk.setLook(l) });
 function setLookOpen(open) {
   if (open === lookOpen) return;
-  if (open) setBeadsOpen(false);
+  if (open) { setBeadsOpen(false); setMenuOpen(false); }
   lookOpen = open;
   ui.lookPanel.hidden = !open;
   document.body.classList.toggle('look-open', open);
@@ -664,11 +692,19 @@ ui.chatform.addEventListener('submit', (e) => {
   if (text && net) net.send({ t: 'chat', text });
   ui.chatinput.value = '';
   ui.chatinput.blur();
+  setChatOpen(false);
 });
 
 // ───────────────────────── Thắp hương / đánh chuông ─────────────────────────
 let pendingAct = null; // hành động sẽ làm khi đi tới nơi
 let lastActSent = 0;
+let queued = null; // bấm lúc nhân vật đang dở động tác: làm ngay khi xong
+/** Báo chỗ đang đứng trước khi xin làm việc gì: server kiểm tra khoảng cách theo vị trí nó biết */
+function sendPos() {
+  const msg = { t: 'move', x: +me.x.toFixed(2), z: +me.z.toFixed(2), ry: +me.ry.toFixed(2), m: 0 };
+  net.send(msg);
+  lastSent = `${msg.x},${msg.z},${msg.ry},0`;
+}
 
 function actState(a) {
   if (INTERACT[a].map !== curMap) return { state: 'away' };
@@ -679,7 +715,9 @@ function actState(a) {
 }
 
 function tryAct(a) {
-  if (!net || me.monk.busy) return;
+  if (!net) return;
+  if (me.monk.busy) { queued = () => tryAct(a); return; }
+  queued = null;
   if (a === 'broom' && me.broom) { pendingAct = null; return net.send({ t: 'broom', on: false }); } // đang cầm: cất chổi
   const s = actState(a);
   if (s.state === 'away') return;
@@ -688,20 +726,19 @@ function tryAct(a) {
     if (performance.now() - lastActSent < 800) return;
     lastActSent = performance.now();
     pendingAct = null;
+    sendPos();
+    if (ui.tetBtns[a]) return tet.open(a);
     if (a === 'broom') return net.send({ t: 'broom', on: true });
     return net.send({ t: 'act', a });
   }
   // còn xa: tự đi tới cạnh vật thể rồi làm
-  const p = INTERACT[a];
-  const dx = me.x - p.x, dz = me.z - p.z;
-  const d = Math.hypot(dx, dz) || 1;
-  walkTo(collideMap(p.x + (dx / d) * (p.range - 0.8), p.z + (dz / d) * (p.range - 0.8)));
+  walkTo(standAt(a, me.x, me.z));
   marker.position.set(clickTarget.x, 0.03, clickTarget.z);
   marker.visible = true;
   pendingAct = a;
 }
 
-for (const [a, btn] of Object.entries(ui.actBtns)) btn.addEventListener('click', () => { audio.unlock(); tryAct(a); });
+for (const [a, btn] of Object.entries({ ...ui.actBtns, ...ui.tetBtns })) btn.addEventListener('click', () => { audio.unlock(); tryAct(a); });
 
 // Nút cửa: đi tới cửa chính điện (ở sân) hoặc cửa ra (trong Chánh Điện); bước vào cổng là tự chuyển map
 function updateDoorButton() {
@@ -710,14 +747,19 @@ function updateDoorButton() {
   ui.door.querySelector('small').textContent = curMap === 'san' ? 'Bấm để đi tới cửa chính điện' : 'Bấm để đi ra cửa';
 }
 ui.door.addEventListener('click', () => {
-  if (!net || me.monk.busy) return;
+  goDoor();
+});
+function goDoor() {
+  if (!net) return;
+  if (me.monk.busy) { queued = goDoor; return; }
+  queued = null;
   const p = MAPS[curMap].portals[0];
   pendingAct = null;
   const shown = collideMap((p.minX + p.maxX) / 2, (p.minZ + p.maxZ) / 2); // sát cửa nhất có thể, vẫn nằm trong vùng cổng
   walkTo(shown);
   marker.position.set(shown.x, 0.03, shown.z);
   marker.visible = true;
-});
+}
 
 // ───────────────────────── Quét lá ─────────────────────────
 let lastSwish = 0;
@@ -813,7 +855,7 @@ function tapBead() {
 
 function setBeadsOpen(open) {
   if (open === beadsOpen) return;
-  if (open) setLookOpen(false);
+  if (open) { setLookOpen(false); setActsOpen(false); }
   beadsOpen = open;
   ui.beads.hidden = !open;
   document.body.classList.toggle('beads-open', open);
@@ -840,12 +882,54 @@ function checkPortal() {
   if (portalPending) { portalPending = 0; ui.fade.classList.remove('on'); } // server không trả lời: bỏ qua
   const p = portalAt(curMap, me.x, me.z);
   if (!p) return;
-  net.send({ t: 'move', x: +me.x.toFixed(2), z: +me.z.toFixed(2), ry: +me.ry.toFixed(2), m: 0 }); // để server thấy mình đã tới cổng
+  sendPos(); // để server thấy mình đã tới cổng
   net.send({ t: 'portal' });
   portalPending = performance.now();
   clickTarget = null; marker.visible = false;
   ui.fade.classList.add('on');
 }
+
+/** Hành động gần nhất đang với tới được (phím E, nút lớn trên điện thoại) */
+function nearest() {
+  const k = Object.keys(INTERACT).filter((a) => INTERACT[a].map === curMap).sort((a, b) => distTo(a, me.x, me.z) - distTo(b, me.x, me.z))[0];
+  return k && distTo(k, me.x, me.z) <= INTERACT[k].range ? k : null;
+}
+const TET_SUB = { loc: 'Hôm nay đã hái', que: 'Hôm nay đã gieo', boi: 'Hôm nay đã xem', chu: 'Hôm nay đã xin', den: 'Hôm nay đã thả' };
+function updateTetButtons() {
+  for (const [k, btn] of Object.entries(ui.tetBtns)) {
+    btn.hidden = curMap !== 'san';
+    if (btn.hidden) continue;
+    btn.dataset.state = actState(k).state;
+    btn.querySelector('small').textContent = me.tet[k] ? TET_SUB[k] : '';
+  }
+  document.querySelector('.acts-h').hidden = curMap !== 'san';
+  const k = me.broom ? 'broom' : nearest(), s = k && actState(k);
+  ui.near.hidden = !k || me.monk.busy;
+  if (k) {
+    ui.near.dataset.kind = k;
+    ui.near.disabled = s.state === 'cool';
+    ui.near.textContent = me.broom ? 'Cất chổi' : s.state === 'cool' ? `${INTERACT[k].label} · ${Math.ceil(s.wait / 1000)}s` : k === 'loc' && me.tet.loc ? 'Xem lại lộc' : INTERACT[k].label;
+  }
+}
+/** Ai đó vừa hái lộc, gieo quẻ…: động tác + tờ chữ treo trên đầu */
+function playTet(m) {
+  const h = m.id === net.myId ? me : others.get(m.id);
+  if (!h) return;
+  const p = INTERACT[m.a];
+  if (curMap === 'san') {
+    h.ry = Math.atan2(p.x - h.x, p.z - h.z);
+    h.monk.play(m.a);
+    if (m.a === 'loc') tetView.tree.shake();
+    const vol = audio.falloff(Math.hypot(me.x - p.x, me.z - p.z), 2, 20);
+    if (h !== me && m.a === 'que') audio.coins(vol * 0.5);
+  }
+  if (m.a === 'chu') h.monk.showPaper(chuTexture(CHU[m.i].c), 45_000);
+  if (m.a === 'den' && h === me) camGoal = { yaw: Math.PI * 0.42, dist: Math.max(cam.dist, 12) }; // nhìn ra hồ xem đèn trôi
+}
+const tet = createTet({
+  send: (m) => net?.send(m), toast,
+  people: () => [...others].map(([id, o]) => ({ id, name: o.monk.name })),
+});
 
 function updateActButtons() {
   for (const [a, btn] of Object.entries(ui.actBtns)) {
@@ -866,18 +950,20 @@ const keys = new Set();
 const typing = () => document.activeElement?.tagName === 'INPUT';
 addEventListener('keydown', (e) => {
   if (typing()) { if (e.key === 'Escape') { document.activeElement.blur(); setSoundPop(false); } return; }
+  if (tet.isOpen) { if (e.key === 'Escape') tet.close(); return; }
   if (panels.isOpen) return;
+  if (e.key === 'Escape' && (actsOpen || menuOpen)) { setActsOpen(false); setMenuOpen(false); return; }
   if (beadsOpen) {
     if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) tapBead(); return; }
     if (e.key === 'Escape') { setBeadsOpen(false); return; }
   }
   if (lookOpen && e.key === 'Escape') { setLookOpen(false); return; }
   if (!sp.pop.hidden && e.key === 'Escape') { setSoundPop(false); return; }
-  if (e.key === 'Enter' && ui.gate.classList.contains('hidden')) { ui.chatinput.focus(); e.preventDefault(); return; }
+  if (e.key === 'Enter' && ui.gate.classList.contains('hidden')) { setChatOpen(true); e.preventDefault(); return; }
   if (e.code === 'KeyE') {
     // làm hành động ở gần nhất
-    const near = Object.keys(INTERACT).filter((a) => INTERACT[a].map === curMap).sort((a, b) => distTo(a, me.x, me.z) - distTo(b, me.x, me.z))[0];
-    if (distTo(near, me.x, me.z) <= INTERACT[near].range) tryAct(near);
+    const near = nearest();
+    if (near) tryAct(near);
     return;
   }
   keys.add(e.code);
@@ -888,12 +974,15 @@ addEventListener('blur', () => keys.clear());
 // Camera: kéo chuột/ngón tay để xoay, lăn chuột để zoom. Bấm (không kéo) xuống nền để đi tới.
 const cam = { yaw: 0, pitch: 0.5, dist: 12 };
 let drag = null;
+let camGoal = null; // đang tự quay camera tới góc này
 let clickTarget = null; // đích cuối khi bấm để đi tới
-let walkPath = []; // các điểm rẽ tìm được (vòng qua luống hoa, lư hương…), điểm cuối là đích
+let autoRun = false; // đích ở xa thì chạy cho nhanh
+let walk = null; // { x, z, path }: đường vòng qua luống hoa, lư hương… (shared/walk.js)
 /** Đi tới một điểm: tìm đường vòng qua vật cản */
 function walkTo(t) {
   clickTarget = t;
-  walkPath = findPath(curMap, me.x, me.z, t.x, t.z);
+  walk = { path: findPath(curMap, me.x, me.z, t.x, t.z) };
+  autoRun = Math.hypot(t.x - me.x, t.z - me.z) > 7;
 }
 const raycaster = new THREE.Raycaster();
 const marker = new THREE.Mesh(
@@ -909,9 +998,10 @@ function pick(e) {
   raycaster.setFromCamera(ndc, camera);
   // linh thú (của mình hoặc người khác) được ưu tiên vì nhỏ, dễ bị che
   if (me.petObj && raycaster.intersectObject(me.petObj.root, true).length) return { pet: net?.myId };
+  if (curMap === 'san') { const l = tetView.lanterns.pick(raycaster); if (l) return { lantern: l }; }
   for (const [id, o] of others) if (o.petObj && raycaster.intersectObject(o.petObj.root, true).length) return { pet: id };
   const L = curMap === 'san'
-    ? { items: [...temple.interactables, ...landscape.interactables], ground: [...temple.groundMeshes, ...landscape.groundMeshes] }
+    ? { items: [...temple.interactables, ...landscape.interactables, ...tetView.interactables], ground: [...temple.groundMeshes, ...landscape.groundMeshes] }
     : { items: interior.interactables, ground: interior.groundMeshes };
   for (const it of L.items) {
     if (raycaster.intersectObject(it.object, true).length) return { kind: it.kind };
@@ -922,34 +1012,50 @@ function pick(e) {
 
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
-  drag = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: false };
+  if (chatOpen) ui.chatinput.blur();
+  setMenuOpen(false);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2) { drag = null; pinch = { d: spread(), dist: cam.dist }; return; } // hai ngón: phóng to / thu nhỏ
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
+const fingers = new Map();
+let pinch = null;
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); };
+const lift = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
+canvas.addEventListener('pointercancel', (e) => { lift(e); drag = null; });
 let hoverAt = 0;
 canvas.addEventListener('pointermove', (e) => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch) { cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / spread(), 5, MAP_VIEW[curMap].maxDist); return; }
   if (!drag) {
     // đổi con trỏ khi rê lên lư hương / chuông (giới hạn ~12 lần/giây)
     if (e.pointerType === 'mouse' && performance.now() - hoverAt > 80) {
       hoverAt = performance.now();
       const h = pick(e);
-      canvas.style.cursor = h?.kind || h?.pet ? 'pointer' : '';
+      canvas.style.cursor = h?.kind || h?.pet || h?.lantern ? 'pointer' : '';
     }
     return;
   }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.hypot(dx, dy) > 6) drag.moved = true;
+  if (e.pointerId !== drag.id) return;
+  if (Math.hypot(dx, dy) > (e.pointerType === 'mouse' ? 6 : 12)) drag.moved = true; // ngón tay hay run hơn chuột
   if (drag.moved) {
+    camGoal = null;
     cam.yaw = drag.yaw - dx * 0.006;
     cam.pitch = THREE.MathUtils.clamp(drag.pitch + dy * 0.004, 0.25, 1.35);
   }
 });
 canvas.addEventListener('pointerup', (e) => {
+  lift(e);
+  if (drag && drag.id !== e.pointerId) return;
   if (drag && !drag.moved && ui.gate.classList.contains('hidden')) {
     const hit = pick(e);
     if (hit?.pet) net?.send(hit.pet === net.myId ? { t: 'pat' } : { t: 'pat', id: hit.pet });
+    else if (hit?.lantern) tet.readWish(hit.lantern);
     else if (hit?.kind) tryAct(hit.kind);
     else if (hit?.ground) {
-      pendingAct = null;
+      pendingAct = queued = null;
       walkTo(collideMap(hit.ground.x, hit.ground.z));
       marker.position.set(clickTarget.x, 0.03, clickTarget.z);
       marker.visible = true;
@@ -977,10 +1083,13 @@ function updateMe(dt) {
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
   }
-  const running = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  if (!busy && (joy.x || joy.y)) { ix = joy.x; iz = joy.y; }
+  const running = keys.has('ShiftLeft') || keys.has('ShiftRight') || (ix || iz ? Math.hypot(joy.x, joy.y) > 0.85 : autoRun);
   let dx = 0, dz = 0;
 
+  if (queued && !busy) { const f = queued; queued = null; f(); }
   if (ix || iz) {
+    queued = null;
     clickTarget = null;
     pendingAct = null;
     marker.visible = false;
@@ -988,37 +1097,23 @@ function updateMe(dt) {
     const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
     dx = ix * c + iz * s;
     dz = -ix * s + iz * c;
-  } else if (clickTarget && !busy) {
-    let wp = walkPath[0] || clickTarget;
-    if (walkPath.length > 1 && Math.hypot(wp.x - me.x, wp.z - me.z) < 0.25) { walkPath.shift(); wp = walkPath[0]; } // tới điểm rẽ
-    dx = wp.x - me.x;
-    dz = wp.z - me.z;
-    if (walkPath.length <= 1 && Math.hypot(clickTarget.x - me.x, clickTarget.z - me.z) < 0.15) { clickTarget = null; walkPath = []; marker.visible = false; dx = dz = 0; }
   }
 
   const len = Math.hypot(dx, dz);
+  const dist = (running ? RUN_SPEED : WALK_SPEED) * dt;
   if (len > 0) {
-    const speed = running ? RUN_SPEED : WALK_SPEED;
-    const step = Math.min(speed * dt, clickTarget ? len : Infinity);
-    const px = me.x, pz = me.z;
-    let p = collideMap(me.x + (dx / len) * step, me.z + (dz / len) * step);
-    if (clickTarget && Math.hypot(p.x - px, p.z - pz) < step * 0.3) {
-      // vướng vật cản (lư hương, cột, cây…): thử lách chéo sang hai bên, ưu tiên hướng vẫn tiến lại gần đích
-      const base = Math.atan2(dx, dz);
-      let best = null;
-      for (const off of [0.8, -0.8, 1.4, -1.4]) {
-        const a = base + off;
-        const q = collideMap(me.x + Math.sin(a) * step, me.z + Math.cos(a) * step);
-        const moved = Math.hypot(q.x - px, q.z - pz);
-        const closer = Math.hypot(clickTarget.x - q.x, clickTarget.z - q.z);
-        if (moved > step * 0.5 && (!best || closer < best.closer)) best = { q, closer };
-      }
-      if (best) { p = best.q; dx = p.x - px; dz = p.z - pz; }
-    }
+    const p = collideMap(me.x + (dx / len) * dist, me.z + (dz / len) * dist);
     me.x = p.x; me.z = p.z;
-    if (clickTarget && Math.hypot(me.x - px, me.z - pz) < step * 0.2) { clickTarget = null; marker.visible = false; } // kẹt hẳn
     me.ry = angleLerp(me.ry, Math.atan2(dx, dz), Math.min(1, dt * 12));
     me.m = running ? 2 : 1;
+  } else if (clickTarget && !busy && dist > 0) {
+    walk.x = me.x; walk.z = me.z;
+    const s = walkStep(curMap, walk, dist);
+    me.x = walk.x; me.z = walk.z;
+    if (s.state === 'go') {
+      me.ry = angleLerp(me.ry, Math.atan2(s.dx, s.dz), Math.min(1, dt * 12));
+      me.m = running ? 2 : 1;
+    } else { clickTarget = null; marker.visible = false; me.m = 0; }
   } else me.m = 0;
 
   // tới nơi thì tự thắp hương / đánh chuông
@@ -1029,6 +1124,7 @@ function updateMe(dt) {
   me.monk.root.position.set(me.x, 0, me.z);
   me.monk.root.rotation.y = angleLerp(me.monk.root.rotation.y, me.ry, Math.min(1, dt * 14));
   me.monk.animate(dt, me.m);
+  me.monk.label.visible = !isCloseUp(); // màn chọn nhân vật: tên che mặt
   me.petObj?.update(dt, me.monk.root, me.m);
 
   // gửi vị trí 10 lần/giây, chỉ khi có thay đổi
@@ -1074,6 +1170,11 @@ function updateCamera(dt) {
     camera.lookAt(camTarget);
     return;
   }
+  if (camGoal) {
+    cam.yaw = angleLerp(cam.yaw, camGoal.yaw, 1 - Math.exp(-dt * 3));
+    cam.dist += (camGoal.dist - cam.dist) * (1 - Math.exp(-dt * 3));
+    if (Math.abs(Math.sin(cam.yaw - camGoal.yaw)) < 0.01) camGoal = null;
+  }
   camTarget.lerp(new THREE.Vector3(me.x, MAP_VIEW[curMap].lookY, me.z), 1 - Math.exp(-dt * 8));
   const h = Math.cos(cam.pitch) * cam.dist;
   camera.position.set(
@@ -1094,18 +1195,70 @@ function loop() {
     temple.update(dt, t, camera, me);
     landscape.update(dt, t, camera, me);
     leaves.update(dt, t);
+    tetView.update(dt, t, me);
   } else interior.update(dt, t);
   updateStatues(camera);
   marker.material.opacity = 0.5 + Math.sin(t * 6) * 0.3;
   buttonTimer += dt;
-  if (buttonTimer > 0.25) { buttonTimer = 0; updateActButtons(); updateSweepButton(); renderPetCard(); }
+  if (buttonTimer > 0.25) { buttonTimer = 0; updateActButtons(); updateSweepButton(); updateTetButtons(); renderPetCard(); }
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
+
+// ───────────────────────── Khung hẹp: bảng việc, menu, chat, cần đi lại ─────────────────────────
+let actsOpen = false, menuOpen = false, chatOpen = false;
+const body = document.body;
+function setActsOpen(open) { actsOpen = open; body.classList.toggle('acts-open', open); ui.actsBtn.setAttribute('aria-expanded', String(open)); if (open) { setMenuOpen(false); setChatOpen(false); ui.actions.scrollTop = 0; } }
+function setMenuOpen(open) { if (open === menuOpen) return; menuOpen = open; body.classList.toggle('menu-open', open); ui.menuBtn.setAttribute('aria-expanded', String(open)); if (!open) setSoundPop(false); }
+function setChatOpen(open) { chatOpen = open; body.classList.toggle('chat-open', open); if (open) ui.chatinput.focus(); }
+/** Chấm đỏ trên nút menu: còn điểm danh hoặc linh thú mới */
+function syncMenuDot() { ui.menuBtn.classList.toggle('dot', (!!net && !me.ck.done) || ui.petBtn.classList.contains('gold')); }
+ui.actsBtn.addEventListener('click', () => { audio.unlock(); setActsOpen(!actsOpen); });
+$('actsclose').addEventListener('click', () => setActsOpen(false));
+ui.actions.addEventListener('click', (e) => { if (e.target.closest('.act')) setActsOpen(false); }); // chọn xong thì đóng
+ui.menuBtn.addEventListener('click', () => setMenuOpen(!menuOpen));
+ui.menu.addEventListener('click', (e) => { const b = e.target.closest('.pill.btn'); if (b && b !== ui.mute) setMenuOpen(false); });
+ui.chatBtn.addEventListener('click', () => setChatOpen(true));
+ui.chatinput.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ui.chatinput) setChatOpen(false); }, 150)); // chờ nút Gửi nhận cú bấm
+ui.near.addEventListener('click', () => { audio.unlock(); tryAct(ui.near.dataset.kind); });
+
+// cần đi lại: đẩy hết cỡ thì chạy
+const joyEl = $('joy'), knob = $('joyknob');
+const joy = { x: 0, y: 0 };
+let joyId = null;
+const joyMove = (e) => {
+  const r = joyEl.getBoundingClientRect(), R = r.width / 2;
+  let x = (e.clientX - r.left - R) / (R * 0.72), y = (e.clientY - r.top - R) / (R * 0.72);
+  const l = Math.hypot(x, y);
+  if (l > 1) { x /= l; y /= l; }
+  knob.style.transform = `translate(${x * R * 0.55}px, ${y * R * 0.55}px)`;
+  joy.x = l < 0.18 ? 0 : x; joy.y = l < 0.18 ? 0 : y;
+};
+const joyEnd = (e) => { if (e && e.pointerId !== joyId) return; joyId = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+joyEl.addEventListener('pointerdown', (e) => { e.preventDefault(); if (joyId !== null) return; audio.unlock(); joyId = e.pointerId; joyEl.setPointerCapture(joyId); joyMove(e); });
+joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) joyEl.addEventListener(ev, joyEnd);
+addEventListener('blur', () => joyEnd());
+
+function syncLayout() {
+  compact = compactMq.matches;
+  body.classList.toggle('compact', compact);
+  body.classList.toggle('touch', touch);
+  if (!compact) { setActsOpen(false); setMenuOpen(false); setChatOpen(false); }
+  // bàn phím ảo che phần dưới (iPhone không co trang lại): đẩy khung chat và thẻ lên trên bàn phím
+  const vv = window.visualViewport;
+  body.style.setProperty('--kb', `${vv && vv.scale < 1.05 ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0}px`);
+  layoutTop();
+}
+compactMq.addEventListener('change', () => { syncLayout(); questsOpen = !compact; renderQuests(); });
+visualViewport?.addEventListener('resize', syncLayout);
+visualViewport?.addEventListener('scroll', syncLayout);
+syncLayout();
+
 setMap('san');
 updateMeritHud();
 updateAccountHud();
 loop();
 
 // tiện debug trong console
-window.__game = { audio, me, others, scene, camera, temple, interior, landscape, leaves, bead, get map() { return curMap; } };
+window.__game = { get net() { return net; }, audio, me, others, scene, camera, temple, interior, landscape, leaves, tetView, tet, joy, cam, bead, get map() { return curMap; } };

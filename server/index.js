@@ -18,9 +18,15 @@
 //     bead    { reset? }              lần một hạt tràng hạt (reset = bắt đầu chuỗi mới)
 //     pose    { pose: 'beads' | null } đang cầm tràng hạt (để người khác thấy)
 //     look    { look }                đổi ngoại hình: { g, style, color, pants, acc[] } (xem src/shared/looks.js)
+//     tet     { a, … }                việc đầu xuân: loc | que | boi {topic,giap} | duyen {id} | chu {i} | den {wish} | khoe
 //     register { user, pass }         tạo tài khoản cho hồ sơ hiện tại
 //     login    { user, pass }         đăng nhập: chuyển sang hồ sơ của tài khoản
 //   server → client
+//     tet     { a, merit, … }                  kết quả riêng cho người vừa làm (loc: i, again; que: coins)
+//     tetact  { a, id, i? }                    ai đó vừa làm (để cả phòng thấy); chu: i = chữ được cho
+//     tetsay  { id, text }                     câu cả phòng cùng đọc (khoe quẻ, hợp duyên…)
+//     lanterns { l: [[id, x, z, name, wish], …] }  mọi hoa đăng trên hồ
+//     lantern  { l: [id, x, z, name, wish] }   hoa đăng mới thả
 //     welcome { id, room, players:[P] }   P = { id, name, color, x, z, ry, m, lv }
 //     me      { merit, lv, today, cap, cd: { incense, bell }, user, ck: { done, streak } }   hồ sơ riêng
 //     auth    { user, cid }                    đăng ký/đăng nhập thành công (client lưu cid mới)
@@ -67,6 +73,8 @@ import { CARE, FOODS, MOODS, fullnessAt, joyAt, fedAtFor, joyAtFor, moodOf, vnHo
 import { LEAF_MAX, LEAF_START, LEAF_SPAWN_MS, SWEEP_RADIUS, SWEEP_PER_MERIT, randomLeafSpot,
   BEADS_PER_ROUND, BEAD_MIN_MS, ROUND_MERIT } from '../src/shared/chores.js';
 import { cleanLook, robeColor, COLORS as LOOK_COLORS, DEFAULT_LOOK } from '../src/shared/looks.js';
+import { TET_KINDS, TET_MERIT, TET_WAIT, LANTERN_MAX, LANTERN_MS, WISH_LEN, LOC, pickLoc, castLines, sumOf, readQue, TIERS,
+  TOPICS, GIAP, readBoi, readDuyen, CHU, lanternSpot } from '../src/shared/tet.js';
 import { normUser, checkCredentials, hashPassword, verifyPassword, Limiter } from './accounts.js';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -149,7 +157,7 @@ let nextId = 1;
 function getRoom(name) {
   let r = rooms.get(name);
   if (!r) {
-    r = { name, players: new Map(), lastBell: 0, leaves: new Map(), leafSeq: 1 };
+    r = { name, players: new Map(), lastBell: 0, leaves: new Map(), leafSeq: 1, lanterns: [], lanternSeq: 1 };
     for (let i = 0; i < LEAF_START; i++) addLeaf(r);
     rooms.set(name, r);
   }
@@ -325,7 +333,7 @@ function handlePortal(me, room) {
   me.x = a.x; me.z = a.z; me.ry = a.ry; me.m = 0;
   me.lastMove = now;
   send(me.ws, { t: 'mapchange', map: to, x: r2(a.x), z: r2(a.z), ry: r2(a.ry), players: playersIn(room, to).map(publicP) });
-  if (to === 'san') send(me.ws, leavesMsg(room));
+  if (to === 'san') { send(me.ws, leavesMsg(room)); send(me.ws, lanternsMsg(room)); }
   broadcastMap(room, to, { t: 'join', p: publicP(me), from }, me.id);
   if (to === 'cd') questEvent(me, room, 'enter_cd');
 }
@@ -361,6 +369,7 @@ function meMsg(rec) {
     petCare: petCareMsg(rec),
     sweep: rec.sweep?.day === today() ? rec.sweep.n : 0, // số lá đã quét hôm nay
     look: rec.look || null,
+    tet: Object.fromEntries(TET_KINDS.filter((k) => tetSt(rec)[k] !== undefined).map((k) => [k, 1])), // việc đầu xuân đã làm hôm nay
     ck: { done: ck.last === today(), streak: ck.last === today() || ck.last === yesterday() ? ck.streak || 0 : 0 },
   };
 }
@@ -580,6 +589,84 @@ function handleCheckin(me, room) {
   questEvent(me, room, 'checkin');
 }
 
+// ───────────────────────── Việc đầu xuân ─────────────────────────
+const tetSt = (rec) => (rec.tet?.day === today() ? rec.tet : (rec.tet = { day: today() }));
+/** Lời bói cố định trong ngày theo hồ sơ (không gửi cid ra ngoài, chỉ dùng để băm) */
+const seedOf = (p) => p.cid || `khach-${p.id}`;
+const lanternRow = (l) => [l.id, l.x, l.z, l.name, l.wish];
+const lanternsMsg = (room) => ({ t: 'lanterns', l: room.lanterns.map(lanternRow) });
+
+function handleTet(me, room, msg) {
+  const a = String(msg.a || '');
+  if (!Object.hasOwn(TET_WAIT, a)) return;
+  const now = Date.now(), rec = me.rec, st = tetSt(rec);
+  const fail = (text) => send(me.ws, { t: 'error', msg: text });
+  const place = a === 'duyen' ? 'boi' : a;
+  if (a !== 'khoe') {
+    if (INTERACT[place].map !== me.map) return fail('Việc này làm ở sân chùa.');
+    if (distTo(place, me.x, me.z) > INTERACT[place].range + 0.6) return fail('Bạn cần lại gần hơn một chút.');
+  }
+  me.tetCd ??= {};
+  const wait = (me.tetCd[a] || 0) + TET_WAIT[a] - now;
+  if (wait > 0) return fail(`Chờ thêm ${Math.ceil(wait / 1000)} giây nhé.`);
+
+  // kiểm tra đầu vào trước khi tính là đã làm
+  let extra = {};
+  if (a === 'khoe') {
+    if (!me.brag) return;
+    me.tetCd[a] = now;
+    broadcast(room, { t: 'tetsay', id: me.id, text: me.brag });
+    me.brag = '';
+    return;
+  }
+  if (a === 'duyen') {
+    const o = room.players.get(Number(msg.id));
+    if (!o || o === me) return fail('Người này không còn trong chùa.');
+    me.tetCd[a] = now;
+    const d = readDuyen(seedOf(me), seedOf(o), today());
+    broadcast(room, { t: 'tetsay', id: me.id, text: `Thầy bói: ${me.name} và ${o.name} hợp nhau ${d.pct}%, ${d.text}` });
+    return;
+  }
+  if (a === 'boi') {
+    const giap = Number(msg.giap);
+    if (!Object.hasOwn(TOPICS, msg.topic) || !GIAP[giap]) return;
+    const b = readBoi(seedOf(me), today(), msg.topic, giap);
+    me.brag = `${me.name} xem ${TOPICS[msg.topic].name.toLowerCase()}: ${b.line}`;
+    extra = { topic: msg.topic, giap, b };
+  } else if (a === 'chu') {
+    const i = Number(msg.i);
+    if (!CHU[i]) return;
+    extra = { i };
+  } else if (a === 'den') {
+    const wish = [...cleanChat(msg.wish)].slice(0, WISH_LEN).join('').replace(/[<>]/g, '');
+    if (!wish) return fail('Viết một điều ước đã nhé.');
+    const l = { id: room.lanternSeq++, ...lanternSpot(room.lanterns), name: me.name, wish, at: now };
+    room.lanterns.push(l);
+    if (room.lanterns.length > LANTERN_MAX) { room.lanterns.shift(); broadcastMap(room, 'san', lanternsMsg(room)); }
+    else broadcastMap(room, 'san', { t: 'lantern', l: lanternRow(l) });
+  } else if (a === 'que') {
+    const coins = castLines(), q = readQue(coins.map(sumOf));
+    me.brag = `${me.name} gieo được quẻ ${q.main.name} · ${TIERS[q.main.tier]}`;
+    extra = { coins };
+  } else if (a === 'loc') {
+    // mỗi ngày một bao; bấm lại thì xem lại bao hôm nay
+    if (st.loc !== undefined) return send(me.ws, { t: 'tet', a, i: st.loc, merit: LOC[st.loc].merit, again: true });
+    st.loc = pickLoc();
+    extra = { i: st.loc };
+  }
+
+  me.tetCd[a] = now;
+  const first = a === 'loc' || st[a] === undefined;
+  if (a !== 'loc') st[a] = 1;
+  store.touch();
+  const merit = a === 'loc' ? addMerit(me, room, LOC[st.loc].merit, false) : first ? addMerit(me, room, TET_MERIT[a], true) : 0;
+  send(me.ws, { t: 'tet', a, merit, ...extra });
+  broadcast(room, { t: 'tetact', a, id: me.id, ...(a === 'chu' ? { i: extra.i } : {}) });
+  if (a === 'loc') broadcast(room, { t: 'tetsay', id: me.id, text: `${me.name} hái được lộc “${LOC[st.loc].t}”, +${merit} công đức`, quiet: true }, me.id);
+  send(me.ws, meMsg(rec));
+  questEvent(me, room, a);
+}
+
 // ───────────────────────── Bảng xếp hạng ─────────────────────────
 let boardCache = null; // tính lại tối đa mỗi 5 giây hoặc khi có người được cộng điểm
 function getBoard() {
@@ -688,6 +775,7 @@ wss.on('connection', (ws, req) => {
       send(ws, meMsg(rec));
       send(ws, questsMsg(me));
       send(ws, leavesMsg(room));
+      send(ws, lanternsMsg(room));
       send(ws, beadsMsg(rec));
       broadcastMap(room, 'san', { t: 'join', p: publicP(me) }, me.id);
       broadcast(room, { t: 'count', n: room.players.size });
@@ -727,6 +815,7 @@ wss.on('connection', (ws, req) => {
     if (msg.t === 'broom') return handleBroom(me, room, msg.on);
     if (msg.t === 'bead') return handleBead(me, room, !!msg.reset);
     if (msg.t === 'pose') return handlePose(me, room, msg.pose);
+    if (msg.t === 'tet') return handleTet(me, room, msg);
     if (msg.t === 'look') return handleLook(me, room, msg.look);
     if (msg.t === 'board') {
       const now = Date.now();
@@ -791,6 +880,11 @@ setInterval(() => {
     const before = p.lastMood;
     syncMood(p, room);
     if (p.lastMood !== before) send(p.ws, meMsg(p.rec));
+  }
+  for (const room of rooms.values()) { // hoa đăng cháy hết thì tắt
+    const old = room.lanterns.length;
+    room.lanterns = room.lanterns.filter((l) => Date.now() - l.at < LANTERN_MS);
+    if (room.lanterns.length !== old) broadcastMap(room, 'san', lanternsMsg(room));
   }
 }, 30_000);
 
